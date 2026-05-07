@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resolución de Facturas - Sistema de Estacionamiento</title>
+    <!-- Tailwind CSS para estilos rápidos y modernos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome para íconos -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* Estilos base para scrollbars y transiciones */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+        .modal-enter { opacity: 0; transform: scale(0.95); }
+        .modal-enter-active { opacity: 1; transform: scale(1); transition: all 0.3s ease-out; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-blue-900 text-white shadow-md p-4">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+                <i class="fa-solid fa-file-invoice"></i>
+                Panel de Resolución de Facturas
+            </h1>
+            <div class="text-sm bg-blue-800 px-3 py-1 rounded-full border border-blue-700">
+                <i class="fa-solid fa-circle-user mr-1"></i> Admin Local
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container mx-auto p-4 flex-grow flex flex-col gap-6">
+        
+        <!-- Instrucciones -->
+        <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+            <h2 class="text-lg font-semibold text-slate-700 mb-2">Tickets Cobrados sin Factura Emitida</h2>
+            <p class="text-sm text-slate-600">
+                Esta vista muestra los tickets que fueron marcados como pagados en el sistema, pero que por alguna falla (impresora o pasarela de pago) no tienen un número de factura asignado. Utilice la acción <strong>"Resolver"</strong> para que el sistema analice el contexto de la transacción y le ofrezca la mejor recomendación.
+            </p>
+        </div>
+
+        <!-- Filtros -->
+        <div class="flex flex-col sm:flex-row justify-between items-end gap-4 bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+            <div class="w-full sm:w-1/3">
+                <label for="lotFilter" class="block text-sm font-medium text-slate-700 mb-1">Filtrar por Estacionamiento</label>
+                <select id="lotFilter" class="w-full border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                    <option value="TODOS">Todos los estacionamientos</option>
+                    <option value="Plaza Central">Plaza Central</option>
+                    <option value="Norte VIP">Norte VIP</option>
+                    <option value="Sur Económico">Sur Económico</option>
+                </select>
+            </div>
+            <div class="text-sm text-slate-500" id="statsInfo">
+                Cargando estadísticas...
+            </div>
+        </div>
+
+        <!-- Tabla de Tickets con Errores -->
+        <div class="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200">
+                    <thead class="bg-slate-100">
+                        <tr>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Ticket / Hora</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Estacionamiento</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Monto</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Estado de Pago</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Factura</th>
+                            <th scope="col" class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mainTableBody" class="bg-white divide-y divide-slate-200">
+                        <!-- Generado por JS -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="emptyState" class="hidden p-8 text-center text-slate-500">
+                <i class="fa-solid fa-check-circle text-4xl text-green-400 mb-3"></i>
+                <p>No hay tickets pendientes de resolución para este filtro.</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal de Resolución -->
+    <div id="resolutionModal" class="fixed inset-0 z-50 hidden" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+        <!-- Background backdrop -->
+        <div class="fixed inset-0 bg-slate-900 bg-opacity-75 transition-opacity"></div>
+
+        <div class="fixed inset-0 z-10 overflow-y-auto">
+            <div class="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+                
+                <div class="relative transform overflow-hidden rounded-xl bg-white text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-4xl flex flex-col">
+                    
+                    <!-- Header Modal -->
+                    <div class="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between items-center">
+                        <h3 class="text-xl font-bold text-slate-800" id="modal-title">
+                            Resolución Inteligente - Ticket <span id="modalTicketId" class="text-blue-600"></span>
+                        </h3>
+                        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 transition-colors">
+                            <i class="fa-solid fa-xmark text-xl"></i>
+                        </button>
+                    </div>
+
+                    <!-- Body Modal -->
+                    <div class="px-6 py-4 flex-grow max-h-[70vh] overflow-y-auto">
+                        
+                        <!-- Info Box -->
+                        <div class="bg-blue-50 border-l-4 border-blue-500 p-4 mb-6 rounded-r-md">
+                            <div class="flex">
+                                <div class="flex-shrink-0">
+                                    <i class="fa-solid fa-circle-info text-blue-500 mt-1"></i>
+                                </div>
+                                <div class="ml-3">
+                                    <h3 class="text-sm font-medium text-blue-800">Análisis de Contexto</h3>
+                                    <div class="mt-1 text-sm text-blue-700">
+                                        <p>A continuación se muestran las transacciones registradas inmediatamente antes y después de este ticket para identificar patrones en la numeración de facturas.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Context Table -->
+                        <h4 class="font-semibold text-slate-700 mb-2">Línea de Tiempo de Transacciones</h4>
+                        <div class="border border-slate-200 rounded-lg overflow-hidden mb-6 shadow-sm">
+                            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                                <thead class="bg-slate-100">
+                                    <tr>
+                                        <th scope="col" class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Orden</th>
+                                        <th scope="col" class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Ticket</th>
+                                        <th scope="col" class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Hora</th>
+                                        <th scope="col" class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Estado</th>
+                                        <th scope="col" class="px-4 py-2 text-center text-xs font-medium text-slate-500 uppercase bg-slate-200">Nro. Factura</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="contextTableBody" class="bg-white divide-y divide-slate-100">
+                                    <!-- Rellenado por JS -->
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Panel de Análisis y Acción Recomendada -->
+                        <div id="analysisPanel" class="rounded-lg border p-5 bg-slate-50">
+                            <div class="flex items-start gap-4">
+                                <div id="analysisIcon" class="text-3xl mt-1">
+                                    <!-- Icono dinámico -->
+                                </div>
+                                <div class="flex-1">
+                                    <h4 class="text-lg font-bold mb-1" id="analysisTitle">Análisis del Sistema</h4>
+                                    <p class="text-slate-600 mb-4 text-sm" id="analysisDesc">Evaluando secuencia...</p>
+                                    
+                                    <!-- Inputs dinámicos -->
+                                    <div id="actionControls" class="bg-white p-4 rounded border shadow-inner">
+                                        <!-- Control: Restaurar -->
+                                        <div id="controlRestaurar" class="hidden flex flex-col gap-2">
+                                            <label class="text-sm font-semibold text-slate-700">Ingrese el número de factura a restaurar:</label>
+                                            <div class="flex items-center gap-2">
+                                                <input type="number" id="inputInvoiceNum" class="border border-slate-300 rounded px-3 py-2 w-32 focus:ring-blue-500 focus:border-blue-500 font-mono text-lg" placeholder="Ej: 12">
+                                                <span class="text-xs text-slate-500" id="suggestedInvoiceText"></span>
+                                            </div>
+                                            <button onclick="executeAction('restaurar')" class="mt-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded shadow transition-colors font-medium flex items-center justify-center gap-2 w-max">
+                                                <i class="fa-solid fa-rotate-left"></i> Confirmar y Restaurar Factura
+                                            </button>
+                                        </div>
+
+                                        <!-- Control: Rehabilitar -->
+                                        <div id="controlRehabilitar" class="hidden flex flex-col gap-2">
+                                            <p class="text-sm text-slate-700 font-medium">Acción Requerida: Rehabilitar Facturación</p>
+                                            <p class="text-xs text-slate-500 mb-2">Esto registrará formalmente el pago que no emitió factura y generará el correlativo siguiente disponible.</p>
+                                            <button onclick="executeAction('rehabilitar')" class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded shadow transition-colors font-medium flex items-center justify-center gap-2 w-max text-shadow-sm">
+                                                <i class="fa-solid fa-file-circle-plus"></i> Rehabilitar Facturación del Ticket
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Advertencias Generales -->
+                        <div class="mt-6 border-t border-slate-200 pt-4 text-xs text-slate-500 space-y-1">
+                            <p><i class="fa-solid fa-triangle-exclamation text-amber-500"></i> <strong>Importante:</strong> La acción mostrada arriba es una recomendación basada en el análisis numérico. Queda a discreción del operador confirmar la lógica.</p>
+                            <p><i class="fa-solid fa-file-invoice-dollar text-slate-400"></i> Los reportes de caja indicarán claramente si una factura fue "Restaurada" o "Rehabilitada" para motivos de auditoría.</p>
+                            <p><i class="fa-solid fa-bell text-slate-400"></i> Al rehabilitar una factura, el cliente recibirá una alerta automática con el comprobante de su transacción si está registrado.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Script de lógica -->
+    <script>
+        // 1. GENERACIÓN DE DATOS SIMULADOS (MOCK DATA)
+        // Simulamos una base de datos de transacciones cronológicas
+        const mockTransactions = [
+            // --- ESTACIONAMIENTO: Plaza Central ---
+            { id: 'T-8090', time: '08:15 AM', amount: 3.50, lot: 'Plaza Central', status: 'PAGADO', invoice: 1001, needsResolution: false },
+            { id: 'T-8091', time: '08:22 AM', amount: 2.00, lot: 'Plaza Central', status: 'PAGADO', invoice: 1002, needsResolution: false },
+            
+            // CASO 1: Falla de impresora, factura emitida pero no registrada el número (Falta la 1003)
+            { id: 'T-8092', time: '08:30 AM', amount: 5.00, lot: 'Plaza Central', status: 'PAGADO', invoice: null, needsResolution: true },
+            
+            { id: 'T-8093', time: '08:35 AM', amount: 1.50, lot: 'Plaza Central', status: 'PAGADO', invoice: 1004, needsResolution: false },
+            { id: 'T-8094', time: '08:45 AM', amount: 4.00, lot: 'Plaza Central', status: 'PAGADO', invoice: 1005, needsResolution: false },
+
+            // CASO 2: Falla de pasarela, cobrado pero nunca se emitió factura (No hay salto de factura, de la 1005 salta a un error y la siguiente es 1006)
+            { id: 'T-8095', time: '09:05 AM', amount: 8.00, lot: 'Plaza Central', status: 'PAGADO', invoice: null, needsResolution: true },
+            
+            { id: 'T-8096', time: '09:12 AM', amount: 2.50, lot: 'Plaza Central', status: 'PAGADO', invoice: 1006, needsResolution: false },
+            { id: 'T-8097', time: '09:15 AM', amount: 3.00, lot: 'Plaza Central', status: 'PAGADO', invoice: 1007, needsResolution: false },
+
+            // --- ESTACIONAMIENTO: Norte VIP ---
+            { id: 'T-N100', time: '10:00 AM', amount: 15.00, lot: 'Norte VIP', status: 'PAGADO', invoice: 5040, needsResolution: false },
+            // Caso 1 en otro lote
+            { id: 'T-N101', time: '10:15 AM', amount: 20.00, lot: 'Norte VIP', status: 'PAGADO', invoice: null, needsResolution: true },
+            { id: 'T-N102', time: '10:30 AM', amount: 12.00, lot: 'Norte VIP', status: 'PAGADO', invoice: 5042, needsResolution: false }
+        ];
+
+        let currentTransactions = [...mockTransactions];
+        let currentTicketForModal = null;
+
+        // 2. ELEMENTOS DEL DOM
+        const filterSelect = document.getElementById('lotFilter');
+        const mainTableBody = document.getElementById('mainTableBody');
+        const emptyState = document.getElementById('emptyState');
+        const statsInfo = document.getElementById('statsInfo');
+        const modal = document.getElementById('resolutionModal');
+
+        // 3. INICIALIZACIÓN
+        document.addEventListener('DOMContentLoaded', () => {
+            renderMainTable();
+            
+            filterSelect.addEventListener('change', () => {
+                renderMainTable();
+            });
+        });
+
+        // 4. FUNCIONES DE RENDERIZADO
+        function renderMainTable() {
+            const filterVal = filterSelect.value;
+            mainTableBody.innerHTML = '';
+            
+            // Filtrar solo los que necesitan resolución (invoice === null)
+            let filtered = currentTransactions.filter(t => t.needsResolution);
+            
+            if (filterVal !== 'TODOS') {
+                filtered = filtered.filter(t => t.lot === filterVal);
+            }
+
+            statsInfo.innerHTML = `Mostrando <strong>${filtered.length}</strong> ticket(s) con anomalías.`;
+
+            if (filtered.length === 0) {
+                mainTableBody.parentElement.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            mainTableBody.parentElement.classList.remove('hidden');
+            emptyState.classList.add('hidden');
+
+            filtered.forEach(ticket => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50 transition-colors';
+                tr.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="text-sm font-bold text-slate-900">${ticket.id}</div>
+                        <div class="text-sm text-slate-500">${ticket.time}</div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-slate-100 text-slate-700">
+                            ${ticket.lot}
+                        </span>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-900 font-medium">
+                        $${ticket.amount.toFixed(2)}
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <span class="text-green-600 font-semibold text-sm flex items-center gap-1">
+                            <i class="fa-solid fa-circle-check"></i> Pagado
+                        </span>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <span class="text-red-500 font-semibold text-sm flex items-center gap-1 bg-red-50 px-2 py-1 rounded w-max">
+                            <i class="fa-solid fa-triangle-exclamation"></i> Sin Factura
+                        </span>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        <button onclick="openModal('${ticket.id}')" class="bg-white border border-blue-600 text-blue-600 hover:bg-blue-600 hover:text-white transition-colors px-3 py-1.5 rounded shadow-sm text-sm font-semibold">
+                            Resolver <i class="fa-solid fa-arrow-right ml-1"></i>
+                        </button>
+                    </td>
+                `;
+                mainTableBody.appendChild(tr);
+            });
+        }
+
+        // 5. LÓGICA DEL MODAL Y ANÁLISIS
+        function openModal(ticketId) {
+            currentTicketForModal = currentTransactions.find(t => t.id === ticketId);
+            if (!currentTicketForModal) return;
+
+            document.getElementById('modalTicketId').textContent = currentTicketForModal.id;
+            
+            // Obtener contexto (transacciones del mismo estacionamiento)
+            const lotTransactions = currentTransactions.filter(t => t.lot === currentTicketForModal.lot);
+            const targetIndex = lotTransactions.findIndex(t => t.id === ticketId);
+            
+            // Extraer 2 anteriores y 2 posteriores si existen
+            const startIdx = Math.max(0, targetIndex - 2);
+            const endIdx = Math.min(lotTransactions.length - 1, targetIndex + 2);
+            
+            const contextTbody = document.getElementById('contextTableBody');
+            contextTbody.innerHTML = '';
+
+            let prevValidInvoice = null;
+            let nextValidInvoice = null;
+
+            // Renderizar tabla de contexto
+            for (let i = startIdx; i <= endIdx; i++) {
+                const t = lotTransactions[i];
+                const isTarget = i === targetIndex;
+                
+                // Trackear facturas válidas más cercanas para el análisis
+                if (!isTarget && t.invoice !== null) {
+                    if (i < targetIndex) prevValidInvoice = t.invoice;
+                    if (i > targetIndex && nextValidInvoice === null) nextValidInvoice = t.invoice;
+                }
+
+                const tr = document.createElement('tr');
+                if (isTarget) tr.className = 'bg-yellow-50 border-l-4 border-yellow-400';
+                
+                tr.innerHTML = `
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-500">${i < targetIndex ? 'Anterior' : i > targetIndex ? 'Posterior' : '<span class="font-bold text-yellow-700">Actual (Fallo)</span>'}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm ${isTarget ? 'font-bold text-slate-800' : 'text-slate-600'}">${t.id}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-500">${t.time}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm">${t.status}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-center text-sm font-mono ${isTarget ? 'text-red-500 font-bold bg-white' : 'text-slate-800 bg-slate-50'} border-x border-slate-200">
+                        ${t.invoice === null ? '---' : String(t.invoice).padStart(4, '0')}
+                    </td>
+                `;
+                contextTbody.appendChild(tr);
+            }
+
+            // Ejecutar análisis inteligente
+            performAnalysis(prevValidInvoice, nextValidInvoice);
+
+            // Mostrar Modal
+            modal.classList.remove('hidden');
+            // Pequeño timeout para animar si se desea añadir clases CSS
+            setTimeout(() => {
+                modal.querySelector('.transform').classList.add('modal-enter-active');
+            }, 10);
+        }
+
+        function performAnalysis(prev, next) {
+            const icon = document.getElementById('analysisIcon');
+            const title = document.getElementById('analysisTitle');
+            const desc = document.getElementById('analysisDesc');
+            
+            const ctrlRestaurar = document.getElementById('controlRestaurar');
+            const ctrlRehabilitar = document.getElementById('controlRehabilitar');
+            const inputInvoice = document.getElementById('inputInvoiceNum');
+            const suggestedText = document.getElementById('suggestedInvoiceText');
+
+            // Reset UI
+            ctrlRestaurar.classList.add('hidden');
+            ctrlRehabilitar.classList.add('hidden');
+            inputInvoice.value = '';
+
+            if (prev !== null && next !== null) {
+                const diff = next - prev;
+                
+                if (diff === 2) {
+                    // CASO 1: SALTO ENCONTRADO (Ej: 11 y 13, falta la 12)
+                    const missingInvoice = prev + 1;
+                    
+                    icon.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles text-blue-600"></i>';
+                    title.className = 'text-lg font-bold mb-1 text-blue-800';
+                    title.textContent = 'Salto Numérico Detectado: Se recomienda RESTAURAR';
+                    desc.innerHTML = `Las facturas cuadran perfectamente con una omisión. La factura anterior es la <strong>${prev}</strong> y la siguiente es la <strong>${next}</strong>. Falta la <strong>${missingInvoice}</strong>.`;
+                    
+                    ctrlRestaurar.classList.remove('hidden');
+                    inputInvoice.value = missingInvoice;
+                    suggestedText.innerHTML = `<span class="text-blue-600 font-medium">El sistema sugiere: ${missingInvoice}</span>`;
+                
+                } else if (diff === 1) {
+                    // CASO 2: SECUENCIA CONTINUA (Ej: 45, luego 46. No hay hueco para este ticket)
+                    icon.innerHTML = '<i class="fa-solid fa-code-merge text-amber-600"></i>';
+                    title.className = 'text-lg font-bold mb-1 text-amber-800';
+                    title.textContent = 'Secuencia Continua: Se recomienda REHABILITAR';
+                    desc.innerHTML = `No hay salto numérico entre la factura anterior (<strong>${prev}</strong>) y la siguiente (<strong>${next}</strong>). Esto indica que la transacción se cobró pero el módulo de facturación nunca generó la emisión.`;
+                    
+                    ctrlRehabilitar.classList.remove('hidden');
+                
+                } else {
+                    // CASO RARO: Diferencia mayor a 2 o menor a 1 (desorden)
+                    icon.innerHTML = '<i class="fa-solid fa-circle-exclamation text-slate-600"></i>';
+                    title.className = 'text-lg font-bold mb-1 text-slate-800';
+                    title.textContent = 'Discrepancia Compleja: Revisión Manual';
+                    desc.innerHTML = `La diferencia entre la factura anterior (${prev}) y posterior (${next}) no es estándar. Revise la secuencia manualmente. Puede forzar una restauración si conoce el número.`;
+                    
+                    ctrlRestaurar.classList.remove('hidden');
+                    suggestedText.innerHTML = 'Sin sugerencia clara. Ingrese manualmente.';
+                }
+            } else {
+                // Faltan datos (ej: es el primer ticket del día o el último)
+                icon.innerHTML = '<i class="fa-solid fa-magnifying-glass text-slate-600"></i>';
+                title.className = 'text-lg font-bold mb-1 text-slate-800';
+                title.textContent = 'Información Incompleta';
+                desc.innerHTML = `No hay suficientes transacciones anteriores y posteriores en el mismo lote para automatizar el cálculo. Por favor elija la acción adecuada según su reporte físico.`;
+                
+                ctrlRestaurar.classList.remove('hidden');
+                ctrlRehabilitar.classList.remove('hidden');
+                suggestedText.innerHTML = '';
+            }
+        }
+
+        function closeModal() {
+            modal.classList.add('hidden');
+            currentTicketForModal = null;
+        }
+
+        // 6. EJECUCIÓN DE ACCIONES
+        function executeAction(actionType) {
+            if (!currentTicketForModal) return;
+
+            if (actionType === 'restaurar') {
+                const invoiceNum = document.getElementById('inputInvoiceNum').value;
+                if (!invoiceNum) {
+                    alert('Debe ingresar un número de factura para restaurar.');
+                    return;
+                }
+                
+                // Actualizar estado
+                currentTicketForModal.invoice = parseInt(invoiceNum);
+                currentTicketForModal.needsResolution = false;
+                
+                showToast(`✅ Factura Nro. ${invoiceNum} restaurada exitosamente para el ticket ${currentTicketForModal.id}.`);
+
+            } else if (actionType === 'rehabilitar') {
+                // Simular generación de nuevo consecutivo
+                const newInvoiceNum = Math.floor(Math.random() * 9000) + 1000; // Número aleatorio para simulación
+                
+                currentTicketForModal.invoice = newInvoiceNum;
+                currentTicketForModal.needsResolution = false;
+
+                showToast(`✅ Facturación rehabilitada. Se emitió la nueva factura Nro. ${newInvoiceNum} para el ticket ${currentTicketForModal.id}.`);
+            }
+
+            closeModal();
+            renderMainTable();
+        }
+
+        // 7. UTILIDADES (Toast Notification Simple)
+        function showToast(message) {
+            const toast = document.createElement('div');
+            toast.className = 'fixed bottom-4 right-4 bg-slate-800 text-white px-6 py-3 rounded shadow-lg transition-opacity duration-500 z-50 flex items-center gap-3';
+            toast.innerHTML = `<span>${message}</span>`;
+            
+            document.body.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 500);
+            }, 4000);
+        }
+
+    </script>
+</body>
+</html>
